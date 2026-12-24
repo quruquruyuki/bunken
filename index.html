@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="文献ノート">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -15,6 +15,7 @@
 <style>
   :root { --fg:#37352f; --sub:#787774; --line:#e9e9e7; --bg:#fff; --soft:#f7f6f3; --red:#e03e3e; --blue:#2383e2; --hl:#fbe7a1; --hlline:#e0b532; --green:#0f7b6c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { touch-action:manipulation; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif; color:var(--fg); background:var(--bg); font-size:16px; line-height:1.6; }
   header { position:sticky; top:0; background:rgba(255,255,255,.96); backdrop-filter:blur(8px); border-bottom:1px solid var(--line);
     padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; display:flex; align-items:center; gap:6px; z-index:20; }
@@ -451,12 +452,13 @@ function releasePage(p) {
 function overlays(p, vp1) {
   const row = $("pages").querySelector(`.row[data-p="${p}"]`); if (!row) return;
   const bl = (cur.byPage.get(p) || []).filter(isTr);
-  const pos = b => `left:${b.x/vp1.width*100}%;top:${b.y/vp1.height*100}%;width:${b.w/vp1.width*100}%;height:${b.h/vp1.height*100}%`;
+  // 訳の白地は少し下まで広げて、元の英字の下端（g や p）が見えないようにする
+  const pos = (b, d = 0) => `left:${b.x/vp1.width*100}%;top:${b.y/vp1.height*100}%;width:${b.w/vp1.width*100}%;height:${(b.h + b.size*d)/vp1.height*100}%`;
   const o = row.querySelector(".orig .ov");
   if (o) o.innerHTML = bl.map(b => `<div class="box" data-k="${K(b)}" style="${pos(b)}"></div>`).join("");
   const j = row.querySelector(".ja .ov");
   if (j) {
-    j.innerHTML = bl.map(b => b.ja ? `<div class="box t ${b.kind === "heading" ? "h" : ""}" data-k="${K(b)}" style="${pos(b)}">${esc(b.ja)}</div>` : `<div class="box wait" data-k="${K(b)}" style="${pos(b)}"></div>`).join("");
+    j.innerHTML = bl.map(b => b.ja ? `<div class="box t ${b.kind === "heading" ? "h" : ""}" data-k="${K(b)}" style="${pos(b, 0.15)}">${esc(b.ja)}</div>` : `<div class="box wait" data-k="${K(b)}" style="${pos(b)}"></div>`).join("");
     const cellW = row.querySelector(".ja").clientWidth, k = cellW / vp1.width;
     for (const el of j.querySelectorAll(".box.t")) fit(el, cur.map.get(el.dataset.k).size * k);
   }
@@ -588,6 +590,9 @@ $("mDel").onclick = async () => {
   try { await api({ action:"remove", doc_id:cur.doc.id }); await idb.del(cur.doc.id).catch(() => {}); toast("消しました"); $("backBtn").click(); }
   catch (e) { toast(e.message, true); }
 };
+
+// 画面の拡大（2本指・ダブルタップ）をしない
+for (const t of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), { passive:false });
 
 // ===== 起動 =====
 async function start() {

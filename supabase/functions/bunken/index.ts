@@ -220,9 +220,15 @@ Deno.serve(async (req) => {
 
     if (a === "get") {
       const doc = await docOf(String(body.doc_id), user.id);
-      const { data, error } = await admin.from("bk_blocks").select("page, idx, x, y, w, h, size, kind, src, ja").eq("doc_id", doc.id).order("page").order("idx").limit(20000);
-      if (error) throw error;
-      return json({ doc, blocks: data ?? [] });
+      // Supabaseは1回に最大1000行しか返さないので、分けて全部読む
+      const blocks: unknown[] = [];
+      for (;;) {
+        const { data, error } = await admin.from("bk_blocks").select("page, idx, x, y, w, h, size, kind, src, ja").eq("doc_id", doc.id).order("page").order("idx").range(blocks.length, blocks.length + 999);
+        if (error) throw error;
+        if (!data?.length) break;
+        blocks.push(...data);
+      }
+      return json({ doc, blocks });
     }
 
     if (a === "pdf") {
@@ -262,7 +268,7 @@ Deno.serve(async (req) => {
       const doc = await docOf(String(body.doc_id), user.id);
       const title = String(body.title ?? "").trim().slice(0, 300);
       if (!title) return json({ error: "題名を入れてください" }, 400);
-      await admin.from("bk_docs").update({ title, updated_at: new Date().toISOString() }).eq("id", doc.id);
+      await admin.from("bk_docs").update({ title, meta: doc.meta ? { ...doc.meta, title_ja: title } : doc.meta, updated_at: new Date().toISOString() }).eq("id", doc.id);
       return json({ ok: true });
     }
 
