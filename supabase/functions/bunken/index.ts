@@ -4,19 +4,22 @@
 //   list（一覧）/ get（1本の段落と訳）/ create（新しく登録、PDFの置き場所を返す）/ saveBlocks（PDFから読んだ段落を保存）
 //   uploaded（PDFを置き終えた）/ pdf（PDFを返す）/ translate（段落を訳す）/ summarize（要約・分類を作る）
 //   rename / remove（消す）/ storages（使えるPDFの置き場所）
+//   script（車で聞く5分の解説台本を作る）/ tts（台本の一部を声にする。WAVを返すだけで保存しない）
+//   audioPrepare（画面でMP3にした音声の置き場所を返す）/ audioSaved（置き終えた）/ audio（MP3を返す）
 // PDF本体の置き場所は差し替えられる（storage_kind）。今使えるのは
 //   supabase … Supabase Storage の非公開バケット bunken（公開URLなし。PDFはこの関数を通してだけ返す）
 //   device   … サーバーには置かない。その端末の中（ブラウザの保存領域）にだけ残す
 // 段落の原文・訳文・要約などの文字だけを表 bk_docs / bk_blocks に置く。
 // 文章を送る先は Anthropic のAPI（翻訳・要約）だけ。
-// 使うシークレット: ALLOWED_EMAIL / ANTHROPIC_API_KEY（ほかのアプリと共通）
-// AIのモデルは app_settings（app = bunken）の translate_model / summary_model で変えられる
+// 音声は Storage の非公開バケット bunken に MP3（48kbps・モノラル、5分で約2MB）で置く
+// 使うシークレット: ALLOWED_EMAIL / ANTHROPIC_API_KEY / GEMINI_API_KEY（どれもほかのアプリと共通）
+// AIのモデルは app_settings（app = bunken）の translate_model / summary_model / script_model / tts_model / tts_voice で変えられる
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-bk-test",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) =>
@@ -162,6 +165,80 @@ async function progress(docId: string) {
   return { total: total ?? 0, done: done ?? 0 };
 }
 
+
+// ── 車で聞く（5分の解説） ──
+const SCRIPT_SYSTEM = `あなたは、MR（医薬情報担当者）が運転中に耳だけで聞く、医学論文の解説番組の台本作家です。
+渡された論文の本文（PDFから取り出した文字）をもとに、日本語で約5分（1,400〜1,700字）の話し言葉の台本を書いてください。
+- 順番: ①この論文を一言で ②背景（なぜこの研究か）③対象と方法 ④主な結果（数字は大事なものだけ）⑤限界・注意点 ⑥臨床で考えられる意味 ⑦先生との会話で使えそうな切り口を1つ
+- 本文に書いてあることだけを話す。書いていないことを足さない。結果を大きく言わない。効能・効果の範囲を超える使い方を勧めない
+- 耳で聞いて分かる文にする。記号・略語・括弧・箇条書き・英語の綴りは使わず読み方にする（例: 95% CI→95パーセント信頼区間、p=0.003→p値は0.003、RCT→ランダム化比較試験、TJ-29→ツムラの29番）
+- 漢方処方は日本の処方名で（Bakumondoto→麦門冬湯）
+- です・ます調で、落ち着いた口調。挨拶や締めの決まり文句は短く
+答えは JSON だけで {"script": "台本"} の形にしてください。`;
+
+async function makeScript(docId: string) {
+  const { data: doc } = await admin.from("bk_docs").select("id, title, meta").eq("id", docId).single();
+  const { data: bl, error } = await admin.from("bk_blocks").select("kind, src").eq("doc_id", docId).in("kind", ["text", "heading"]).order("page").order("idx").limit(3000);
+  if (error) throw error;
+  let text = "";
+  for (const b of bl ?? []) { text += (b.kind === "heading" ? "\n## " : "") + b.src + "\n"; if (text.length > 60000) break; }
+  if (text.trim().length < 300) throw new Error("文字が少なく、解説を作れませんでした（スキャンしたPDFかもしれません）");
+  const m = doc?.meta ?? {};
+  const head = [m.title_en || doc?.title, m.authors, m.journal, m.year].filter(Boolean).join(" / ");
+  const model = await setting("script_model", "claude-sonnet-5-6");
+  const out = pickJson(await claude(model, SCRIPT_SYSTEM, `論文: ${head}\n\n本文:\n${text}`, 4000));
+  const script = String(out.script ?? "").trim();
+  if (script.length < 300) throw new Error("解説の台本を作れませんでした。もう一度お試しください");
+  await admin.from("bk_docs").update({ audio_script: script, updated_at: new Date().toISOString() }).eq("id", docId);
+  return script;
+}
+
+// Gemini の読み上げ（勉強ノート・英会話と同じ仕組み）。WAV を返す
+const GEMINI_VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
+function wavFromPcm(pcm: Uint8Array, rate: number) {
+  const h = new DataView(new ArrayBuffer(44));
+  const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) h.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); h.setUint32(4, 36 + pcm.length, true); w(8, "WAVE"); w(12, "fmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  w(36, "data"); h.setUint32(40, pcm.length, true);
+  const out = new Uint8Array(44 + pcm.length); out.set(new Uint8Array(h.buffer), 0); out.set(pcm, 44); return out;
+}
+function b64ToBytes(b64: string) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+async function geminiTts(text: string) {
+  const key = env("GEMINI_API_KEY");
+  if (!key) throw new Error("GEMINI_API_KEY が設定されていません");
+  const model = await setting("tts_model", "gemini-3.8-flash-lite-tts");
+  const v = await setting("tts_voice", "Kore");
+  const voice = GEMINI_VOICES.includes(v) ? v : "Kore";
+  let last = "";
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        input: [{ type: "user_input", content: [{ type: "text", text, annotations: [{ type: "speech_metadata", style: "日本語で、落ち着いたラジオの解説者の口調で、はっきり聞き取りやすく、少しゆっくり読んでください。" }] }] }],
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice }] },
+      }),
+    });
+    const t = await r.text();
+    if (!r.ok) { last = `読み上げエラー (${r.status}): ${t.slice(0, 200)}`; if (r.status === 429 || r.status >= 500) { await new Promise((s) => setTimeout(s, 2000 * 2 ** i)); continue; } throw new Error(last); }
+    // deno-lint-ignore no-explicit-any
+    const d: any = JSON.parse(t);
+    // deno-lint-ignore no-explicit-any
+    const block = (d.steps ?? []).filter((s: any) => s.type === "model_output").flatMap((s: any) => s.content ?? []).filter((c: any) => c.type === "audio" && c.data).pop();
+    if (!block) throw new Error("読み上げの音声を受け取れませんでした");
+    const bytes = b64ToBytes(block.data);
+    const mime = String(block.mime_type || "");
+    const isWav = /wav/i.test(mime) || (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46);
+    const m = mime.match(/rate=(\d+)/);
+    return isWav ? bytes : wavFromPcm(bytes, m ? Number(m[1]) : 24000);
+  }
+  throw new Error(last || "読み上げが混み合っています。少し待ってもう一度お試しください");
+}
+
 const KINDS = new Set(["text", "heading", "fig", "ref", "skip"]);
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
 
@@ -171,13 +248,26 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const a = body.action;
 
+    // 保守用の動作確認（bk_config の test_key と同じ合言葉のときだけ。保存はしない。合言葉はふだん誰も知らない値にしておく）
+    const tk = req.headers.get("x-bk-test");
+    if (tk) {
+      const { data } = await admin.from("bk_config").select("value").eq("key", "test_key").maybeSingle();
+      if (!data?.value || data.value !== tk) return json({ error: "no" }, 401);
+      if (a === "testScript") {
+        const model = await setting("script_model", "claude-sonnet-5-6");
+        return json(pickJson(await claude(model, SCRIPT_SYSTEM, `論文: ${String(body.title ?? "")}\n\n本文:\n${String(body.text ?? "")}`, 4000)));
+      }
+      if (a === "testTts") { const wav = await geminiTts(String(body.text ?? "")); return json({ bytes: wav.length, head: String.fromCharCode(...wav.slice(0, 4)) }); }
+      return json({ error: "unknown test" }, 400);
+    }
+
     const user = await requireUser(req);
     if (!user) return json({ error: "ログインしてください" }, 401);
 
     if (a === "storages") return json({ storages: Object.entries(STORAGES).map(([id, s]) => ({ id, label: s.label })) });
 
     if (a === "list") {
-      const { data, error } = await admin.from("bk_docs").select("id, title, file_name, page_count, file_size, status, storage_kind, meta, n_total, n_done, created_at, updated_at").eq("user_id", user.id).order("created_at", { ascending: false });
+      const { data, error } = await admin.from("bk_docs").select("id, title, file_name, page_count, file_size, status, storage_kind, meta, n_total, n_done, audio_path, audio_sec, audio_at, created_at, updated_at").eq("user_id", user.id).order("created_at", { ascending: false });
       if (error) throw error;
       return json({ docs: data ?? [] });
     }
@@ -264,6 +354,43 @@ Deno.serve(async (req) => {
       return json({ meta: await summarize(doc.id) });
     }
 
+    if (a === "script") {
+      const doc = await docOf(String(body.doc_id), user.id);
+      if (doc.audio_script && !body.regenerate) return json({ script: doc.audio_script });
+      return json({ script: await makeScript(doc.id) });
+    }
+
+    if (a === "tts") {
+      const text = String(body.text ?? "").trim().slice(0, 1500);
+      if (!text) return json({ error: "読み上げる文がありません" }, 400);
+      const wav = await geminiTts(text);
+      return new Response(wav, { headers: { ...CORS, "Content-Type": "audio/wav" } });
+    }
+
+    if (a === "audioPrepare") {
+      const doc = await docOf(String(body.doc_id), user.id);
+      const path = `${user.id}/${doc.id}.mp3`;
+      await admin.storage.from(BUCKET).remove([path]);
+      const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
+      if (error) throw error;
+      return json({ upload: { path: data.path, token: data.token }, bucket: BUCKET });
+    }
+
+    if (a === "audioSaved") {
+      const doc = await docOf(String(body.doc_id), user.id);
+      const path = `${user.id}/${doc.id}.mp3`;
+      await admin.from("bk_docs").update({ audio_path: path, audio_sec: num(body.sec), audio_at: new Date().toISOString() }).eq("id", doc.id);
+      return json({ ok: true });
+    }
+
+    if (a === "audio") {
+      const doc = await docOf(String(body.doc_id), user.id);
+      if (!doc.audio_path) return json({ error: "まだ音声がありません" }, 404);
+      const { data, error } = await admin.storage.from(BUCKET).download(doc.audio_path);
+      if (error || !data) throw new Error("音声を読み出せませんでした");
+      return new Response(data, { headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
+    }
+
     if (a === "rename") {
       const doc = await docOf(String(body.doc_id), user.id);
       const title = String(body.title ?? "").trim().slice(0, 300);
@@ -275,6 +402,7 @@ Deno.serve(async (req) => {
     if (a === "remove") {
       const doc = await docOf(String(body.doc_id), user.id);
       if (doc.storage_path) await (STORAGES[doc.storage_kind] ?? STORAGES.supabase).remove(doc.storage_path);
+      if (doc.audio_path) await admin.storage.from(BUCKET).remove([doc.audio_path]);
       const { error } = await admin.from("bk_docs").delete().eq("id", doc.id);
       if (error) throw error;
       return json({ ok: true });

@@ -102,6 +102,22 @@
   #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); transform:translateX(-50%) translateY(20px); background:var(--fg); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:.25s; pointer-events:none; z-index:50; max-width:90vw; }
   #toast.on { opacity:1; transform:translateX(-50%); } #toast.bad { background:var(--red); }
   .pop .e { font-family:Georgia,serif; color:#555; font-size:14px; } .pop .j { font-size:16px; margin-top:10px; line-height:1.8; }
+  /* 車で聞く */
+  .player { border:1px solid var(--line); border-radius:14px; padding:14px; position:sticky; top:calc(env(safe-area-inset-top) + 56px); background:#fff; z-index:10; }
+  .player .now { font-weight:700; font-size:16px; line-height:1.45; min-height:1.45em; }
+  .player .sub { font-size:12px; color:var(--sub); margin-top:2px; }
+  .player input[type=range] { padding:0; border:none; margin:10px 0 2px; }
+  .player .time { display:flex; justify-content:space-between; font-size:12px; color:var(--sub); font-variant-numeric:tabular-nums; }
+  .ctrl { display:flex; justify-content:center; align-items:center; gap:14px; margin-top:6px; }
+  .ctrl button { border:none; font-size:22px; padding:8px 12px; }
+  .ctrl .big { font-size:30px; background:var(--fg); color:#fff; border-radius:50%; width:60px; height:60px; padding:0; }
+  .ctrl .sp { font-size:14px; border:1px solid var(--line); }
+  .lrow { display:flex; gap:10px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--line); }
+  .lrow.on { background:#fffbea; }
+  .lrow .t { flex:1; min-width:0; font-size:15px; line-height:1.4; }
+  .lrow .t small { display:block; color:var(--sub); font-size:12px; }
+  .lh { font-size:13px; color:var(--sub); margin:18px 0 4px; font-weight:600; }
+  .warn { background:#fbf3db; border-radius:10px; padding:8px 12px; font-size:13px; margin:10px 0; line-height:1.6; }
   @media (max-width:700px) { .bar { top:calc(env(safe-area-inset-top) + 49px); } }
 </style>
 </head>
@@ -109,6 +125,7 @@
 <header>
   <button class="icon hidden" id="backBtn" aria-label="一覧へ">‹</button>
   <h1 id="ttl">文献ノート</h1>
+  <button class="hidden" id="listenBtn">🎧 車で聞く</button>
   <button class="icon hidden" id="menuBtn" aria-label="メニュー">⋯</button>
   <button class="primary hidden" id="addBtn">＋ 取り込む</button>
 </header>
@@ -127,6 +144,27 @@
     <div class="chips" id="catChips"></div>
     <div class="chips" id="desChips"></div>
     <div id="list"></div>
+  </section>
+
+  <section id="listen" class="hidden">
+    <div class="player">
+      <div class="now" id="nowT">聞く論文を選んでください</div>
+      <div class="sub" id="nowS"></div>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <div class="time"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+      <div class="ctrl">
+        <button id="pPrev" aria-label="前の論文">⏮</button>
+        <button id="pBack" aria-label="15秒もどる">↺</button>
+        <button id="pPlay" class="big" aria-label="再生">▶</button>
+        <button id="pFwd" aria-label="15秒すすむ">↻</button>
+        <button id="pNext" aria-label="次の論文">⏭</button>
+        <button id="pSpeed" class="sp">1.0×</button>
+      </div>
+    </div>
+    <div class="warn">AIが論文から作った解説です。先生にお伝えする前は、原文と社内確認を通してください。</div>
+    <div id="lQueue"></div>
+    <div id="lTodo"></div>
+    <audio id="player" preload="auto" playsinline></audio>
   </section>
 
   <section id="reader" class="hidden">
@@ -163,6 +201,8 @@
 <dialog id="menuDlg" class="menu">
   <button id="mSum">要約・分類を見る</button>
   <button id="mReSum">要約・分類を作り直す</button>
+  <button id="mAudio">車で聞く音声を作る</button>
+  <button id="mScript">解説の台本を見る</button>
   <button id="mCopy">訳文をすべてコピー</button>
   <button id="mEn">文章モードで原文を出す／隠す</button>
   <button id="mRename">題名を変える</button>
@@ -196,11 +236,12 @@ for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.c
 for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", e => { if (e.target === d) d.close(); });
 
 function show(id) {
-  for (const s of ["login","home","reader"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["login","home","reader","listen"]) $(s).classList.toggle("hidden", s !== id);
   $("addBtn").classList.toggle("hidden", id !== "home");
-  $("backBtn").classList.toggle("hidden", id !== "reader");
+  $("listenBtn").classList.toggle("hidden", id !== "home");
+  $("backBtn").classList.toggle("hidden", id !== "reader" && id !== "listen");
   $("menuBtn").classList.toggle("hidden", id !== "reader");
-  if (id !== "reader") $("ttl").textContent = "文献ノート";
+  if (id !== "reader") $("ttl").textContent = id === "listen" ? "車で聞く" : "文献ノート";
 }
 
 async function token() {
@@ -214,7 +255,7 @@ async function api(body, raw=false) {
   let r;
   try { r = await fetch(FN, { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + t }, body:JSON.stringify(body) }); }
   catch { throw new Error("通信できませんでした。電波を確かめて、もう一度お試しください"); }
-  if (raw && r.ok && (r.headers.get("content-type") || "").includes("pdf")) return r.arrayBuffer();
+  if (raw && r.ok && /pdf|audio/.test(r.headers.get("content-type") || "")) return r.arrayBuffer();
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) show("login");
   if (!r.ok || d.error) { const e = new Error(d.error || `エラー(${r.status})`); e.device = d.device; throw e; }
@@ -271,7 +312,7 @@ function renderList() {
       ${by ? `<div class="by">${esc(by)}</div>` : ""}
       <div class="badges">${m.design ? `<span class="badge d">${esc(m.design)}</span>` : ""}${m.category ? `<span class="badge c">${esc(m.category)}</span>` : ""}${(m.formulas||[]).map(f => `<span class="badge f">${esc(f)}</span>`).join("")}${(m.conditions||[]).slice(0,3).map(f => `<span class="badge">${esc(f)}</span>`).join("")}</div>
       ${m.summary ? `<div class="sum">${esc(m.summary)}</div>` : ""}
-      <div class="st">${esc(st)}${st ? " · " : ""}${d.page_count ? d.page_count + "ページ · " : ""}${d.storage_kind === "device" ? "PDFは取り込んだ端末だけ · " : ""}${new Date(d.created_at).toLocaleDateString("ja-JP")}</div>
+      <div class="st">${d.audio_path ? "🎧 " + fmtT(d.audio_sec) + " · " : ""}${esc(st)}${st ? " · " : ""}${d.page_count ? d.page_count + "ページ · " : ""}${d.storage_kind === "device" ? "PDFは取り込んだ端末だけ · " : ""}${new Date(d.created_at).toLocaleDateString("ja-JP")}</div>
     </div>`;
   }).join("");
 }
@@ -387,7 +428,7 @@ $("pickPdfIn").onchange = async () => {
   await idb.put(cur.doc.id, buf).catch(() => {});
   cur.pdf = pdf; $("noPdf").classList.add("hidden"); render();
 };
-$("backBtn").onclick = () => { stopQueue(); cur?.pdf?.destroy(); cur = null; show("home"); loadList(); };
+$("backBtn").onclick = () => { if (!$("listen").classList.contains("hidden")) { show("home"); loadList(); return; } stopQueue(); cur?.pdf?.destroy(); cur = null; show("home"); loadList(); };
 
 function updateProg() {
   if (!cur) return;
@@ -587,12 +628,168 @@ $("mRename").onclick = async () => {
 $("mDel").onclick = async () => {
   $("menuDlg").close();
   if (!confirm("この文献を消しますか？PDF・訳・要約がすべて消え、元に戻せません。")) return;
-  try { await api({ action:"remove", doc_id:cur.doc.id }); await idb.del(cur.doc.id).catch(() => {}); toast("消しました"); $("backBtn").click(); }
+  try { await api({ action:"remove", doc_id:cur.doc.id }); await idb.del(cur.doc.id).catch(() => {}); await idb.del("a:" + cur.doc.id).catch(() => {}); toast("消しました"); $("backBtn").click(); }
   catch (e) { toast(e.message, true); }
 };
 
 // 画面の拡大（2本指・ダブルタップ）をしない
 for (const t of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), { passive:false });
+
+// ===== 車で聞く（5分の解説を音声に） =====
+import { Mp3Encoder } from "https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.js";
+const fmtT = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
+function splitScript(t, max = 450) {
+  const parts = t.replace(/\r/g, "").split(/(?<=[。！？\n])/).map(x => x.trim()).filter(Boolean);
+  const out = []; let cur = "";
+  for (const p of parts) { if (cur && cur.length + p.length > max) { out.push(cur); cur = ""; } cur += (cur ? "" : "") + p; }
+  if (cur) out.push(cur);
+  return out;
+}
+function wavPcm(buf) {
+  const v = new DataView(buf); let rate = 24000, off = 12;
+  while (off + 8 <= v.byteLength) {
+    const id = String.fromCharCode(v.getUint8(off), v.getUint8(off+1), v.getUint8(off+2), v.getUint8(off+3)), len = v.getUint32(off+4, true);
+    if (id === "fmt ") rate = v.getUint32(off+12, true);
+    if (id === "data") return { rate, pcm:new Int16Array(buf.slice(off+8, off+8+Math.min(len, v.byteLength-off-8))) };
+    off += 8 + len + (len % 2);
+  }
+  return { rate, pcm:new Int16Array(buf.slice(44)) };
+}
+async function toMp3(chunks, rate) {
+  const enc = new Mp3Encoder(1, rate, 48), out = [];
+  for (const pcm of chunks) {
+    for (let i = 0; i < pcm.length; i += 1152 * 40) {
+      const part = pcm.subarray(i, i + 1152 * 40);
+      for (let j = 0; j < part.length; j += 1152) { const b = enc.encodeBuffer(part.subarray(j, j + 1152)); if (b.length) out.push(b); }
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+  out.push(enc.flush());
+  return new Blob(out, { type:"audio/mpeg" });
+}
+async function makeAudio(docId, say = () => {}, regenerate = false) {
+  say("解説の台本を作っています");
+  const { script } = await api({ action:"script", doc_id:docId, regenerate });
+  const parts = splitScript(script);
+  const wavs = new Array(parts.length); let done = 0, next = 0;
+  const worker = async () => { while (next < parts.length) { const i = next++; for (let k = 0; ; k++) { try { wavs[i] = await api({ action:"tts", text:parts[i] }, true); break; } catch (e) { if (k >= 2) throw e; await new Promise(r => setTimeout(r, 1500)); } } done++; say(`声にしています（${done}/${parts.length}）`); } };
+  await Promise.all([worker(), worker()]);
+  say("音声を小さくまとめています");
+  const pcs = wavs.map(w => wavPcm(w)), rate = pcs[0].rate;
+  const blob = await toMp3(pcs.map(p => p.pcm), rate);
+  const sec = pcs.reduce((n, p) => n + p.pcm.length, 0) / rate;
+  say("保存しています");
+  const { upload, bucket } = await api({ action:"audioPrepare", doc_id:docId });
+  const { error } = await sb.storage.from(bucket).uploadToSignedUrl(upload.path, upload.token, blob, { contentType:"audio/mpeg", upsert:true });
+  if (error) throw new Error("音声を保存できませんでした：" + error.message);
+  await api({ action:"audioSaved", doc_id:docId, sec });
+  await idb.put("a:" + docId, await blob.arrayBuffer()).catch(() => {});
+  localStorage.removeItem("bk_pos:" + docId);
+  return sec;
+}
+
+const P = $("player");
+let queue = [], qi = -1, making = false, prefetched = new Map();
+const speeds = [1, 1.25, 1.5, 0.9];
+let speed = +localStorage.getItem("bk_speed") || 1;
+$("pSpeed").textContent = speed.toFixed(speed % 1 ? 2 : 1).replace(/0$/, "") + "×";
+
+$("listenBtn").onclick = () => { show("listen"); renderListen(); };
+async function renderListen() {
+  try { docs = (await api({ action:"list" })).docs; } catch (e) { toast(e.message, true); }
+  const has = docs.filter(d => d.audio_path), todo = docs.filter(d => !d.audio_path && d.status === "ready");
+  const curId = queue[qi]?.id;
+  queue = has;
+  qi = curId ? queue.findIndex(d => d.id === curId) : qi;
+  const name = d => esc(d.meta?.title_ja || d.title);
+  $("lQueue").innerHTML = `<div class="lh">聞ける論文（${has.length}本・上から順に続けて流れます）</div>` + (has.length ? has.map((d, i) =>
+    `<div class="lrow ${d.id === curId ? "on" : ""}" data-play="${i}"><div class="t">${name(d)}<small>${fmtT(d.audio_sec)}${d.meta?.design ? " · " + esc(d.meta.design) : ""}${(d.meta?.formulas||[]).length ? " · " + esc(d.meta.formulas.join("、")) : ""}</small></div><button>▶</button></div>`).join("") : `<div class="hint" style="padding:8px 4px">まだありません。下の論文から音声を作ってください。</div>`);
+  $("lTodo").innerHTML = todo.length ? `<div class="lh">まだ音声がない論文（${todo.length}本）<button id="mkAll" style="float:right;font-size:13px;padding:3px 10px" ${making ? "disabled" : ""}>まとめて作る</button></div>` + todo.map(d =>
+    `<div class="lrow" data-mk="${d.id}"><div class="t">${name(d)}<small id="mk-${d.id}">1本で3〜5分ほどかかります</small></div><button ${making ? "disabled" : ""}>作る</button></div>`).join("") : "";
+  const all = $("mkAll"); if (all) all.onclick = () => makeMany(todo.map(d => d.id));
+}
+$("lQueue").addEventListener("click", e => { const r = e.target.closest("[data-play]"); if (r) playAt(+r.dataset.play); });
+$("lTodo").addEventListener("click", e => { const r = e.target.closest("[data-mk]"); if (r && e.target.closest("button")) makeMany([r.dataset.mk]); });
+async function makeMany(ids) {
+  if (making) return; making = true; renderListen();
+  let ok = 0;
+  for (const id of ids) {
+    const say = t => { const el = $("mk-" + id); if (el) el.innerHTML = `<span class="spin"></span> ${esc(t)}`; };
+    try { await makeAudio(id, say); ok++; }
+    catch (e) { toast(e.message, true, 6000); say("作れませんでした：" + e.message); }
+  }
+  making = false; if (ok) toast(`${ok}本の音声ができました`); renderListen();
+}
+
+async function audioBuf(id) {
+  let b = await idb.get("a:" + id).catch(() => null);
+  if (!b) { b = await api({ action:"audio", doc_id:id }, true); if (b instanceof ArrayBuffer) idb.put("a:" + id, b).catch(() => {}); }
+  return b;
+}
+async function playAt(i, autoplay = true) {
+  if (i < 0 || i >= queue.length) return;
+  qi = i; const d = queue[i];
+  $("nowT").textContent = d.meta?.title_ja || d.title;
+  $("nowS").textContent = [d.meta?.authors, d.meta?.journal, d.meta?.year].filter(Boolean).join(" · ") + `　${i+1}/${queue.length}`;
+  for (const r of $("lQueue").querySelectorAll(".lrow")) r.classList.toggle("on", +r.dataset.play === i);
+  try {
+    const buf = prefetched.get(d.id) || await audioBuf(d.id); prefetched.delete(d.id);
+    if (P.src) URL.revokeObjectURL(P.src);
+    P.src = URL.createObjectURL(new Blob([buf], { type:"audio/mpeg" }));
+    P.playbackRate = speed; P.defaultPlaybackRate = speed;
+    const pos = +localStorage.getItem("bk_pos:" + d.id) || 0;
+    P.addEventListener("loadedmetadata", () => { if (pos > 5 && pos < P.duration - 5) P.currentTime = pos; }, { once:true });
+    if (autoplay) await P.play();
+    setMeta(d);
+    const n = queue[i+1]; if (n && !prefetched.has(n.id)) audioBuf(n.id).then(b => b && prefetched.set(n.id, b)).catch(() => {});
+  } catch (e) { toast("再生できませんでした：" + e.message, true); }
+}
+function setMeta(d) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title:d.meta?.title_ja || d.title, artist:"文献ノート", album:"車で聞く論文", artwork:[{ src:"icon-512.png", sizes:"512x512", type:"image/png" }] });
+}
+if ("mediaSession" in navigator) {
+  const ms = navigator.mediaSession;
+  const h = (a, f) => { try { ms.setActionHandler(a, f); } catch {} };
+  h("play", () => P.play()); h("pause", () => P.pause());
+  h("nexttrack", () => playAt(qi + 1)); h("previoustrack", () => P.currentTime > 5 ? (P.currentTime = 0) : playAt(qi - 1));
+  h("seekbackward", () => P.currentTime = Math.max(0, P.currentTime - 15)); h("seekforward", () => P.currentTime = Math.min(P.duration || 0, P.currentTime + 15));
+  h("seekto", e => { if (e.seekTime != null) P.currentTime = e.seekTime; });
+}
+$("pPlay").onclick = () => { if (qi < 0) { if (queue.length) playAt(0); return; } P.paused ? P.play() : P.pause(); };
+$("pNext").onclick = () => playAt(qi + 1);
+$("pPrev").onclick = () => P.currentTime > 5 ? (P.currentTime = 0) : playAt(qi - 1);
+$("pBack").onclick = () => P.currentTime = Math.max(0, P.currentTime - 15);
+$("pFwd").onclick = () => P.currentTime = Math.min(P.duration || 0, P.currentTime + 15);
+$("pSpeed").onclick = () => { speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length]; localStorage.setItem("bk_speed", speed); P.playbackRate = speed; $("pSpeed").textContent = speed + "×"; };
+P.addEventListener("play", () => $("pPlay").textContent = "❚❚");
+P.addEventListener("pause", () => $("pPlay").textContent = "▶");
+let lastSave = 0;
+P.addEventListener("timeupdate", () => {
+  const d = P.duration || 0; $("tCur").textContent = fmtT(P.currentTime); $("tDur").textContent = fmtT(d);
+  if (!seeking && d) $("seek").value = Math.round(P.currentTime / d * 1000);
+  if (Date.now() - lastSave > 5000 && queue[qi]) { lastSave = Date.now(); localStorage.setItem("bk_pos:" + queue[qi].id, P.currentTime); }
+});
+P.addEventListener("ended", () => { if (queue[qi]) localStorage.removeItem("bk_pos:" + queue[qi].id); if (qi + 1 < queue.length) playAt(qi + 1); });
+let seeking = false;
+$("seek").addEventListener("input", () => { seeking = true; });
+$("seek").addEventListener("change", () => { seeking = false; if (P.duration) P.currentTime = $("seek").value / 1000 * P.duration; });
+
+// 読む画面のメニューから
+$("mAudio").onclick = async () => {
+  $("menuDlg").close();
+  const re = !!cur.doc.audio_path;
+  if (re && !confirm("今の音声を作り直しますか？")) return;
+  const id = cur.doc.id;
+  try { const sec = await makeAudio(id, t => toast(t + "…", false, 60000), re); cur.doc.audio_path = "x"; toast(`音声ができました（${fmtT(sec)}）。一覧の「🎧 車で聞く」から聞けます`, false, 5000); }
+  catch (e) { toast(e.message, true, 6000); }
+};
+$("mScript").onclick = async () => {
+  $("menuDlg").close();
+  $("sumBody").innerHTML = `<span class="spin"></span> 台本を用意しています…`; $("sumDlg").showModal();
+  try { const { script } = await api({ action:"script", doc_id:cur.doc.id }); $("sumBody").innerHTML = `<h2>解説の台本</h2><div style="white-space:pre-wrap;font-size:15px;line-height:1.8">${esc(script)}</div><p class="hint">AIが論文から作った解説です。先生にお伝えする前は、原文と社内確認を通してください。</p>`; }
+  catch (e) { $("sumBody").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+};
 
 // ===== 起動 =====
 async function start() {
