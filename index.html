@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="文献ノート">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>文献ノート</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+  :root { --fg:#37352f; --sub:#787774; --line:#e9e9e7; --bg:#fff; --soft:#f7f6f3; --red:#e03e3e; --blue:#2383e2; --hl:#fbe7a1; --hlline:#e0b532; --green:#0f7b6c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif; color:var(--fg); background:var(--bg); font-size:16px; line-height:1.6; }
+  header { position:sticky; top:0; background:rgba(255,255,255,.96); backdrop-filter:blur(8px); border-bottom:1px solid var(--line);
+    padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; display:flex; align-items:center; gap:6px; z-index:20; }
+  header h1 { font-size:17px; margin:0; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  button { font:inherit; font-size:15px; color:inherit; background:none; border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; }
+  button.primary { background:var(--fg); color:#fff; border-color:var(--fg); }
+  button.danger { color:var(--red); }
+  button:disabled { opacity:.4; }
+  .icon { border:none; font-size:19px; padding:6px 8px; }
+  main { padding:14px; padding-bottom:calc(env(safe-area-inset-bottom) + 40px); max-width:1000px; margin:0 auto; }
+  .hidden { display:none !important; }
+  .hint { color:var(--sub); font-size:13px; line-height:1.6; }
+  input, select { font-size:16px; width:100%; font-family:inherit; border:1px solid var(--line); border-radius:8px; padding:9px 11px; background:#fff; color:inherit; }
+  .err { color:var(--red); font-size:13px; margin-top:8px; }
+  .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:sp 1s linear infinite; display:inline-block; vertical-align:-2px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .login { max-width:360px; margin:60px auto 0; }
+  .login input { margin-top:10px; }
+  .login button { width:100%; margin-top:14px; padding:11px; }
+
+  /* 一覧 */
+  .tools { display:flex; gap:8px; }
+  .tools input { flex:1; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; }
+  .chip { border-radius:999px; padding:3px 11px; font-size:13px; background:var(--soft); border-color:var(--soft); }
+  .chip.on { background:var(--fg); color:#fff; border-color:var(--fg); }
+  .chip small { opacity:.7; margin-left:3px; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:10px; cursor:pointer; }
+  .card:hover { background:#fcfcfb; }
+  .card h3 { margin:0; font-size:16px; line-height:1.45; }
+  .card .en { color:var(--sub); font-size:13px; margin-top:2px; }
+  .card .by { color:var(--sub); font-size:13px; margin-top:4px; }
+  .badges { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .badge { font-size:12px; padding:1px 8px; border-radius:6px; background:var(--soft); }
+  .badge.d { background:#e7f3f8; } .badge.c { background:#edf3ec; } .badge.f { background:#fbecdd; }
+  .card .sum { font-size:14px; margin-top:6px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .st { font-size:12px; color:var(--sub); margin-top:6px; }
+  .empty { color:var(--sub); padding:30px 0; text-align:center; }
+
+  /* 読む画面 */
+  .bar { position:sticky; top:calc(env(safe-area-inset-top) + 51px); background:#fff; z-index:15; padding:8px 0; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; padding:6px 12px; font-size:14px; }
+  .seg button.on { background:var(--fg); color:#fff; }
+  .bar .grow { flex:1; }
+  .prog { font-size:13px; color:var(--sub); }
+  #pages { margin-top:10px; }
+  .pagehead { font-size:12px; color:var(--sub); margin:16px 0 4px; }
+  .row { display:grid; gap:10px; }
+  .row.two { grid-template-columns:1fr 1fr; }
+  .pg { position:relative; border:1px solid var(--line); background:#fff; overflow:hidden; }
+  .pg canvas { display:block; width:100%; height:100%; }
+  .box { position:absolute; cursor:pointer; border-radius:2px; }
+  .orig .box:hover, .box.hl { background:rgba(251,231,161,.45); outline:1.5px solid var(--hlline); }
+  .ja .box.t { background:#fff; color:#111; overflow:hidden; line-height:1.32; padding:0 1px; font-family:"Hiragino Mincho ProN","Yu Mincho",serif; word-break:break-all; }
+  .ja .box.t.h { font-weight:700; font-family:inherit; }
+  .ja .box.t.hl { background:#fff8dc; }
+  .ja .box.wait { outline:1px dashed #c9c7c1; }
+  /* 文章で対訳 */
+  .txt .tp { font-size:12px; color:var(--sub); margin:18px 0 4px; border-top:1px solid var(--line); padding-top:6px; }
+  .tr { display:grid; gap:4px 18px; padding:6px 4px; border-radius:6px; }
+  .tr.two { grid-template-columns:1fr 1fr; }
+  .tr.hl { background:#fffbea; }
+  .tr .e { color:#555; font-size:14px; line-height:1.55; font-family:Georgia,serif; }
+  .tr .j { font-size:16px; line-height:1.8; }
+  .tr.h .j { font-weight:700; font-size:17px; } .tr.h .e { font-weight:700; }
+  .tr .j.none { color:var(--sub); font-size:13px; }
+  .tr.one .e { font-size:13px; color:var(--sub); }
+  .hideen .tr.one .e { display:none; }
+  .refs { font-size:12px; color:var(--sub); font-family:Georgia,serif; }
+  .meta { background:var(--soft); border-radius:12px; padding:12px 14px; margin-top:10px; font-size:14px; }
+  .meta h4 { margin:0 0 4px; font-size:13px; color:var(--sub); font-weight:600; }
+  .meta p { margin:0 0 8px; }
+
+  dialog { border:none; border-radius:14px; padding:18px; width:min(560px, calc(100vw - 24px)); max-height:85vh; overflow:auto; box-shadow:0 10px 40px rgba(0,0,0,.2); color:var(--fg); }
+  dialog::backdrop { background:rgba(0,0,0,.3); }
+  dialog h2 { font-size:17px; margin:0 0 10px; }
+  .field { margin-top:12px; } .field label { font-size:13px; color:var(--sub); display:block; margin-bottom:4px; }
+  .radio label { display:block; font-size:15px; margin:6px 0; } .radio input { width:auto; margin-right:6px; }
+  .acts { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+  .menu button { display:block; width:100%; text-align:left; border:none; padding:11px 6px; border-bottom:1px solid var(--line); border-radius:0; }
+  .flist div { font-size:14px; padding:4px 0; border-bottom:1px solid var(--soft); display:flex; gap:8px; }
+  .flist span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); transform:translateX(-50%) translateY(20px); background:var(--fg); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:.25s; pointer-events:none; z-index:50; max-width:90vw; }
+  #toast.on { opacity:1; transform:translateX(-50%); } #toast.bad { background:var(--red); }
+  .pop .e { font-family:Georgia,serif; color:#555; font-size:14px; } .pop .j { font-size:16px; margin-top:10px; line-height:1.8; }
+  @media (max-width:700px) { .bar { top:calc(env(safe-area-inset-top) + 49px); } }
+</style>
+</head>
+<body>
+<header>
+  <button class="icon hidden" id="backBtn" aria-label="一覧へ">‹</button>
+  <h1 id="ttl">文献ノート</h1>
+  <button class="icon hidden" id="menuBtn" aria-label="メニュー">⋯</button>
+  <button class="primary hidden" id="addBtn">＋ 取り込む</button>
+</header>
+
+<main>
+  <section id="login" class="login hidden">
+    <p class="hint">英語の論文PDFを日本語にして、原文と並べて読むアプリです。登録したアカウントでログインしてください。</p>
+    <input id="lEmail" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="lPass" type="password" placeholder="パスワード" autocomplete="current-password">
+    <button class="primary" id="lGo">ログイン</button>
+    <div class="err" id="lErr"></div>
+  </section>
+
+  <section id="home" class="hidden">
+    <div class="tools"><input id="q" type="search" placeholder="題名・処方・病名・要約で探す"></div>
+    <div class="chips" id="catChips"></div>
+    <div class="chips" id="desChips"></div>
+    <div id="list"></div>
+  </section>
+
+  <section id="reader" class="hidden">
+    <div class="bar">
+      <div class="seg" id="modes">
+        <button data-m="pair">並べる</button><button data-m="ja">訳</button><button data-m="orig">原文</button><button data-m="text">文章</button>
+      </div>
+      <span class="grow"></span>
+      <span class="prog" id="prog"></span>
+      <button id="trAll">残りを訳す</button>
+    </div>
+    <div id="noPdf" class="hint hidden" style="margin-top:10px">このPDFはこの端末にありません。<button id="pickPdf">PDFを選んで表示</button><input type="file" id="pickPdfIn" accept="application/pdf" class="hidden"></div>
+    <div id="pages"></div>
+  </section>
+</main>
+
+<input type="file" id="fileIn" accept="application/pdf,.pdf" multiple class="hidden">
+
+<dialog id="impDlg">
+  <h2>論文を取り込む</h2>
+  <div class="flist" id="impFiles"></div>
+  <div class="field radio"><label>訳すところ</label>
+    <label><input type="radio" name="tr" value="all">全部すぐ訳す</label>
+    <label><input type="radio" name="tr" value="none">要約と分類だけ（訳は開いたときに）</label>
+  </div>
+  <div class="field"><label>PDFの置き場所</label>
+    <select id="impStore"><option value="supabase">Supabase（非公開・どの端末からも開ける）</option><option value="device">この端末だけ（サーバーに置かない）</option></select>
+    <div class="hint" style="margin-top:4px">どちらでも、段落の文字・訳・要約はログイン付きのSupabaseに保存します。文章を送る先は翻訳・要約に使うAIだけです。</div>
+  </div>
+  <div class="hint" id="impStat" style="margin-top:12px"></div>
+  <div class="acts"><button data-close>やめる</button><button class="primary" id="impGo">取り込む</button></div>
+</dialog>
+
+<dialog id="menuDlg" class="menu">
+  <button id="mSum">要約・分類を見る</button>
+  <button id="mReSum">要約・分類を作り直す</button>
+  <button id="mCopy">訳文をすべてコピー</button>
+  <button id="mEn">文章モードで原文を出す／隠す</button>
+  <button id="mRename">題名を変える</button>
+  <button id="mDel" class="danger">この文献を消す</button>
+  <div class="acts"><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="sumDlg"><div id="sumBody"></div><div class="acts"><button data-close>閉じる</button></div></dialog>
+
+<dialog id="popDlg" class="pop">
+  <div class="e" id="popE"></div><div class="j" id="popJ"></div>
+  <div class="acts"><button id="popRe">訳し直す</button><button id="popCopy">訳をコピー</button><button data-close class="primary">閉じる</button></div>
+</dialog>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script type="module">
+import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+import { pageBlocks, markReferences } from "./layout.js";
+pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+const PDF_OPTS = { cMapUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/cmaps/", cMapPacked:true, standardFontDataUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/standard_fonts/" };
+
+const SB_URL = "https://oqtyorwlrnrcyjxiassg.supabase.co";
+const FN = SB_URL + "/functions/v1/bunken";
+const sb = supabase.createClient(SB_URL, "sb_publishable_5KRsDfHG07lsUL7uUr6zpQ_2ehucxbJ");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const toast = (t, bad=false, ms=3000) => { const e=$("toast"); e.textContent=t; e.classList.toggle("bad", bad); e.classList.add("on"); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove("on"), ms); };
+for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.closest("dialog").close();
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", e => { if (e.target === d) d.close(); });
+
+function show(id) {
+  for (const s of ["login","home","reader"]) $(s).classList.toggle("hidden", s !== id);
+  $("addBtn").classList.toggle("hidden", id !== "home");
+  $("backBtn").classList.toggle("hidden", id !== "reader");
+  $("menuBtn").classList.toggle("hidden", id !== "reader");
+  if (id !== "reader") $("ttl").textContent = "文献ノート";
+}
+
+async function token() {
+  const { data } = await sb.auth.getSession();
+  const t = data.session?.access_token;
+  if (!t) { show("login"); throw new Error("ログインしてください"); }
+  return t;
+}
+async function api(body, raw=false) {
+  const t = await token();
+  let r;
+  try { r = await fetch(FN, { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + t }, body:JSON.stringify(body) }); }
+  catch { throw new Error("通信できませんでした。電波を確かめて、もう一度お試しください"); }
+  if (raw && r.ok && (r.headers.get("content-type") || "").includes("pdf")) return r.arrayBuffer();
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) show("login");
+  if (!r.ok || d.error) { const e = new Error(d.error || `エラー(${r.status})`); e.device = d.device; throw e; }
+  return d;
+}
+
+// ===== この端末の保存（PDF本体） =====
+const idb = (() => {
+  let p;
+  const open = () => p ||= new Promise((ok, ng) => { const r = indexedDB.open("bunken", 1); r.onupgradeneeded = () => r.result.createObjectStore("pdf"); r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error); });
+  const tx = async (mode, fn) => { const db = await open(); return new Promise((ok, ng) => { const t = db.transaction("pdf", mode); const s = t.objectStore("pdf"); const r = fn(s); t.oncomplete = () => ok(r?.result); t.onerror = () => ng(t.error); }); };
+  return { get: k => tx("readonly", s => s.get(k)), put: (k, v) => tx("readwrite", s => s.put(v, k)), del: k => tx("readwrite", s => s.delete(k)) };
+})();
+
+// ===== ログイン =====
+$("lGo").onclick = async () => {
+  $("lErr").textContent = "";
+  const { error } = await sb.auth.signInWithPassword({ email:$("lEmail").value.trim(), password:$("lPass").value });
+  if (error) { $("lErr").textContent = "ログインできませんでした。メールアドレスとパスワードを確かめてください"; return; }
+  start();
+};
+$("lPass").addEventListener("keydown", e => { if (e.key === "Enter") $("lGo").click(); });
+
+// ===== 一覧 =====
+let docs = [], fCat = null, fDes = null;
+async function loadList() {
+  $("list").innerHTML = `<div class="empty"><span class="spin"></span> 読み込み中…</div>`;
+  try { docs = (await api({ action:"list" })).docs; renderList(); }
+  catch (e) { $("list").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+const hay = d => [d.title, d.file_name, d.meta?.title_ja, d.meta?.title_en, d.meta?.authors, d.meta?.journal, d.meta?.year, d.meta?.summary, d.meta?.conclusion, ...(d.meta?.formulas||[]), ...(d.meta?.conditions||[]), ...(d.meta?.tags||[])].join(" ").toLowerCase();
+function chips(el, key, cur, set) {
+  const cnt = {}; for (const d of docs) { const v = d.meta?.[key]; if (v) cnt[v] = (cnt[v]||0) + 1; }
+  const ks = Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a]);
+  el.innerHTML = ks.length > 0 ? ks.map(k => `<button class="chip ${cur===k?"on":""}" data-v="${esc(k)}">${esc(k)}<small>${cnt[k]}</small></button>`).join("") : "";
+  el.onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; set(cur === b.dataset.v ? null : b.dataset.v); renderList(); };
+}
+function renderList() {
+  chips($("catChips"), "category", fCat, v => fCat = v);
+  chips($("desChips"), "design", fDes, v => fDes = v);
+  const q = $("q").value.trim().toLowerCase();
+  const xs = docs.filter(d => (!fCat || d.meta?.category === fCat) && (!fDes || d.meta?.design === fDes) && (!q || q.split(/\s+/).every(w => hay(d).includes(w))));
+  if (!docs.length) { $("list").innerHTML = `<div class="empty">まだ論文がありません。右上の「＋ 取り込む」から英語の論文PDFを選んでください。<br>何本まとめて選んでもかまいません。</div>`; return; }
+  if (!xs.length) { $("list").innerHTML = `<div class="empty">見つかりませんでした</div>`; return; }
+  $("list").innerHTML = xs.map(d => {
+    const m = d.meta || {};
+    const by = [m.authors, m.journal, m.year].filter(Boolean).join(" · ");
+    const st = d.status === "no_text" ? "文字が入っていないPDF（スキャン）のため訳せません"
+      : d.status === "reading" ? "取り込み途中"
+      : d.n_total ? (d.n_done >= d.n_total ? "訳 済み" : `訳 ${d.n_done}/${d.n_total} 段落`) : "";
+    return `<div class="card" data-id="${d.id}">
+      <h3>${esc(m.title_ja || d.title)}</h3>
+      ${m.title_en && m.title_en !== m.title_ja ? `<div class="en">${esc(m.title_en)}</div>` : ""}
+      ${by ? `<div class="by">${esc(by)}</div>` : ""}
+      <div class="badges">${m.design ? `<span class="badge d">${esc(m.design)}</span>` : ""}${m.category ? `<span class="badge c">${esc(m.category)}</span>` : ""}${(m.formulas||[]).map(f => `<span class="badge f">${esc(f)}</span>`).join("")}${(m.conditions||[]).slice(0,3).map(f => `<span class="badge">${esc(f)}</span>`).join("")}</div>
+      ${m.summary ? `<div class="sum">${esc(m.summary)}</div>` : ""}
+      <div class="st">${esc(st)}${st ? " · " : ""}${d.page_count ? d.page_count + "ページ · " : ""}${d.storage_kind === "device" ? "PDFは取り込んだ端末だけ · " : ""}${new Date(d.created_at).toLocaleDateString("ja-JP")}</div>
+    </div>`;
+  }).join("");
+}
+$("q").addEventListener("input", renderList);
+$("list").addEventListener("click", e => { const c = e.target.closest("[data-id]"); if (c) openDoc(c.dataset.id); });
+
+// ===== 取り込み =====
+let impFiles = [];
+$("addBtn").onclick = () => $("fileIn").click();
+$("fileIn").onchange = () => {
+  impFiles = [...$("fileIn").files].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
+  $("fileIn").value = "";
+  if (!impFiles.length) return;
+  $("impFiles").innerHTML = impFiles.map(f => `<div><span>${esc(f.name)}</span><span class="hint">${(f.size/1e6).toFixed(1)}MB</span></div>`).join("");
+  document.querySelector(`input[name=tr][value=${impFiles.length === 1 ? "all" : "none"}]`).checked = true;
+  $("impStore").value = localStorage.getItem("bk_store") || "supabase";
+  $("impStat").textContent = ""; $("impGo").disabled = false;
+  $("impDlg").showModal();
+};
+$("impGo").onclick = async () => {
+  const trAll = document.querySelector("input[name=tr]:checked").value === "all";
+  const store = $("impStore").value; localStorage.setItem("bk_store", store);
+  $("impGo").disabled = true;
+  let last = null, ok = 0;
+  for (let i = 0; i < impFiles.length; i++) {
+    const f = impFiles[i];
+    const say = t => $("impStat").innerHTML = `<span class="spin"></span> ${i+1}/${impFiles.length}「${esc(f.name)}」${esc(t)}`;
+    try { last = await importOne(f, store, say); ok++; }
+    catch (e) { toast(`${f.name}：${e.message}`, true, 6000); }
+  }
+  $("impDlg").close();
+  await loadList();
+  if (ok) toast(`${ok}本を取り込みました`);
+  if (trAll && last && impFiles.length === 1) openDoc(last, true);
+};
+
+async function readPdf(buf) { return pdfjs.getDocument({ data:new Uint8Array(buf.slice(0)), ...PDF_OPTS }).promise; }
+async function extractAll(pdf, say) {
+  const pages = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    say?.(`の文字を読んでいます（${p}/${pdf.numPages}ページ）`);
+    const pg = await pdf.getPage(p);
+    const vp = pg.getViewport({ scale:1 });
+    pages.push(pageBlocks(await pg.getTextContent(), vp, pdfjs.Util));
+    pg.cleanup();
+  }
+  return markReferences(pages);
+}
+async function importOne(file, store, say) {
+  if (file.size > 50e6 && store === "supabase") throw new Error("50MBを超えるPDFはSupabaseに置けません。置き場所を「この端末だけ」にしてください");
+  const buf = await file.arrayBuffer();
+  const pdf = await readPdf(buf);
+  const pages = await extractAll(pdf, say);
+  const letters = pages.flat().reduce((n, b) => n + b.src.length, 0);
+  let title = "";
+  try { const md = await pdf.getMetadata(); const t = md?.info?.Title; if (t && t.length > 10 && !/^(untitled|microsoft|doi)/i.test(t)) title = t; } catch {}
+  if (!title) { const h = (pages[0] || []).filter(b => b.kind !== "skip").sort((a,b) => b.size - a.size)[0]; title = h?.src?.slice(0, 200) || file.name.replace(/\.pdf$/i, ""); }
+  say("を登録しています");
+  const { doc, upload, bucket } = await api({ action:"create", title, file_name:file.name, page_count:pdf.numPages, file_size:file.size, storage_kind:store });
+  try {
+    if (upload) {
+      say("を保存しています");
+      const { error } = await sb.storage.from(bucket).uploadToSignedUrl(upload.path, upload.token, file, { contentType:"application/pdf" });
+      if (error) throw new Error("PDFを保存できませんでした：" + error.message);
+    }
+    await idb.put(doc.id, buf).catch(() => {});
+    const rows = pages.flatMap((bl, i) => bl.map((b, j) => ({ ...b, page:i+1, idx:j })));
+    for (let i = 0; i < rows.length; i += 400) await api({ action:"saveBlocks", doc_id:doc.id, blocks:rows.slice(i, i+400) });
+    await api({ action:"uploaded", doc_id:doc.id, no_text: letters < 300 });
+    if (letters >= 300) { say("の要約と分類を作っています"); await api({ action:"summarize", doc_id:doc.id }).catch(e => toast("要約を作れませんでした：" + e.message, true)); }
+    else toast(`${file.name}：文字の入っていないPDF（スキャン）のようです。今は訳せません`, true, 6000);
+  } catch (e) { await api({ action:"remove", doc_id:doc.id }).catch(() => {}); await idb.del(doc.id).catch(() => {}); throw e; }
+  pdf.destroy();
+  return doc.id;
+}
+
+// ===== 読む =====
+let cur = null;   // { doc, blocks, byPage, pdf }
+let mode = localStorage.getItem("bk_mode") || (innerWidth >= 900 ? "pair" : "text");
+let showEn = localStorage.getItem("bk_en") !== "0";
+const K = b => `${b.page}-${b.idx}`;
+const isTr = b => b.kind === "text" || b.kind === "heading";
+
+async function openDoc(id, autoTranslate=false) {
+  show("reader"); $("pages").innerHTML = `<div class="empty"><span class="spin"></span> 開いています…</div>`; $("noPdf").classList.add("hidden");
+  stopQueue();
+  try {
+    const { doc, blocks } = await api({ action:"get", doc_id:id });
+    const byPage = new Map(); for (const b of blocks) { if (!byPage.has(b.page)) byPage.set(b.page, []); byPage.get(b.page).push(b); }
+    cur = { doc, blocks, byPage, pdf:null, map:new Map(blocks.map(b => [K(b), b])) };
+    $("ttl").textContent = doc.meta?.title_ja || doc.title;
+    updateProg();
+    await loadPdf();
+    render();
+    if (autoTranslate) translateRest();
+  } catch (e) { $("pages").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+async function loadPdf() {
+  let buf = await idb.get(cur.doc.id).catch(() => null);
+  if (!buf && cur.doc.storage_path) {
+    try { buf = await api({ action:"pdf", doc_id:cur.doc.id }, true); if (buf instanceof ArrayBuffer) idb.put(cur.doc.id, buf).catch(() => {}); else buf = null; }
+    catch (e) { toast(e.message, true); }
+  }
+  if (buf) cur.pdf = await readPdf(buf);
+  $("noPdf").classList.toggle("hidden", !!cur.pdf);
+}
+$("pickPdf").onclick = () => $("pickPdfIn").click();
+$("pickPdfIn").onchange = async () => {
+  const f = $("pickPdfIn").files[0]; $("pickPdfIn").value = ""; if (!f || !cur) return;
+  const buf = await f.arrayBuffer();
+  const pdf = await readPdf(buf);
+  if (cur.doc.page_count && pdf.numPages !== cur.doc.page_count) { toast("ページ数が違います。取り込んだときと同じPDFを選んでください", true); return; }
+  await idb.put(cur.doc.id, buf).catch(() => {});
+  cur.pdf = pdf; $("noPdf").classList.add("hidden"); render();
+};
+$("backBtn").onclick = () => { stopQueue(); cur?.pdf?.destroy(); cur = null; show("home"); loadList(); };
+
+function updateProg() {
+  if (!cur) return;
+  const tr = cur.blocks.filter(isTr), done = tr.filter(b => b.ja).length;
+  $("prog").textContent = cur.doc.status === "no_text" ? "スキャンPDFのため訳せません" : tr.length ? `訳 ${done}/${tr.length}` : "";
+  $("trAll").classList.toggle("hidden", !tr.length || done >= tr.length);
+  $("trAll").disabled = running;
+  $("trAll").textContent = running ? "訳しています…" : "残りを訳す";
+}
+
+for (const b of $("modes").children) b.onclick = () => { mode = b.dataset.m; localStorage.setItem("bk_mode", mode); render(); };
+let io = null;
+function render() {
+  for (const b of $("modes").children) b.classList.toggle("on", b.dataset.m === mode);
+  io?.disconnect();
+  const P = $("pages");
+  drawn.clear(); P.classList.remove("txt", "hideen");
+  if (mode === "text" || !cur.pdf) { renderText(); return; }
+  const n = cur.pdf.numPages;
+  let h = "";
+  for (let p = 1; p <= n; p++) {
+    const two = mode === "pair";
+    h += `<div class="pagehead">${p} / ${n}ページ</div><div class="row ${two ? "two" : ""}" data-p="${p}">`
+      + (mode !== "ja" ? `<div class="pg orig" data-p="${p}"><canvas></canvas><div class="ov"></div></div>` : "")
+      + (mode !== "orig" ? `<div class="pg ja" data-p="${p}"><canvas></canvas><div class="ov"></div></div>` : "")
+      + `</div>`;
+  }
+  P.innerHTML = h;
+  sizePages();
+  io = new IntersectionObserver(es => { for (const e of es) { const p = +e.target.dataset.p; if (e.isIntersecting) drawPage(p); else releasePage(p); } }, { rootMargin:"1200px 0px" });
+  for (const r of P.querySelectorAll(".row")) io.observe(r);
+}
+const pageSize = new Map();
+async function sizeOf(p) { if (!pageSize.has(cur.doc.id+":"+p)) { const pg = await cur.pdf.getPage(p); const vp = pg.getViewport({ scale:1 }); pageSize.set(cur.doc.id+":"+p, { w:vp.width, h:vp.height }); } return pageSize.get(cur.doc.id+":"+p); }
+async function sizePages() {
+  const s1 = await sizeOf(1);
+  for (const pg of $("pages").querySelectorAll(".pg")) { pg.style.aspectRatio = `${s1.w} / ${s1.h}`; }
+}
+const drawn = new Set();
+async function drawPage(p) {
+  if (!cur?.pdf || drawn.has(p)) return; drawn.add(p);
+  const row = $("pages").querySelector(`.row[data-p="${p}"]`); if (!row) return;
+  const pg = await cur.pdf.getPage(p);
+  const vp1 = pg.getViewport({ scale:1 });
+  const cells = [...row.querySelectorAll(".pg")];
+  for (const c of cells) c.style.aspectRatio = `${vp1.width} / ${vp1.height}`;
+  const cw = cells[0].clientWidth || 400;
+  const scale = Math.min(cw * Math.min(devicePixelRatio || 1, 2) / vp1.width, 3);
+  const vp = pg.getViewport({ scale });
+  const base = document.createElement("canvas"); base.width = vp.width; base.height = vp.height;
+  await pg.render({ canvasContext:base.getContext("2d"), viewport:vp }).promise;
+  if (!drawn.has(p)) return;
+  for (const c of cells) { const cv = c.querySelector("canvas"); cv.width = base.width; cv.height = base.height; cv.getContext("2d").drawImage(base, 0, 0); }
+  overlays(p, vp1);
+}
+function releasePage(p) {
+  if (!drawn.has(p)) return; drawn.delete(p);
+  const row = $("pages").querySelector(`.row[data-p="${p}"]`); if (!row) return;
+  for (const cv of row.querySelectorAll("canvas")) { cv.width = 0; cv.height = 0; }
+  for (const ov of row.querySelectorAll(".ov")) ov.innerHTML = "";
+}
+function overlays(p, vp1) {
+  const row = $("pages").querySelector(`.row[data-p="${p}"]`); if (!row) return;
+  const bl = (cur.byPage.get(p) || []).filter(isTr);
+  const pos = b => `left:${b.x/vp1.width*100}%;top:${b.y/vp1.height*100}%;width:${b.w/vp1.width*100}%;height:${b.h/vp1.height*100}%`;
+  const o = row.querySelector(".orig .ov");
+  if (o) o.innerHTML = bl.map(b => `<div class="box" data-k="${K(b)}" style="${pos(b)}"></div>`).join("");
+  const j = row.querySelector(".ja .ov");
+  if (j) {
+    j.innerHTML = bl.map(b => b.ja ? `<div class="box t ${b.kind === "heading" ? "h" : ""}" data-k="${K(b)}" style="${pos(b)}">${esc(b.ja)}</div>` : `<div class="box wait" data-k="${K(b)}" style="${pos(b)}"></div>`).join("");
+    const cellW = row.querySelector(".ja").clientWidth, k = cellW / vp1.width;
+    for (const el of j.querySelectorAll(".box.t")) fit(el, cur.map.get(el.dataset.k).size * k);
+  }
+}
+function fit(el, start) {
+  let s = Math.max(Math.min(start * 0.98, 40), 5);
+  el.style.fontSize = s + "px";
+  let guard = 0;
+  while (el.scrollHeight > el.clientHeight + 1 && s > 4 && guard++ < 30) { s *= 0.92; el.style.fontSize = s + "px"; }
+}
+let rz, lastW = innerWidth; addEventListener("resize", () => { if (Math.abs(innerWidth - lastW) < 40) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (cur) render(); }, 300); });
+
+// 対応する段落を光らせる・中身を見る
+$("pages").addEventListener("click", e => {
+  const el = e.target.closest("[data-k]"); if (!el) return;
+  const k = el.dataset.k, b = cur.map.get(k); if (!b) return;
+  for (const x of $("pages").querySelectorAll(".hl")) x.classList.remove("hl");
+  for (const x of $("pages").querySelectorAll(`[data-k="${k}"]`)) x.classList.add("hl");
+  if (mode !== "pair" && mode !== "text") openPop(b);
+  if (mode === "pair" && el.closest(".ja")) openPop(b);
+});
+let popB = null;
+function openPop(b) { popB = b; $("popE").textContent = b.src; $("popJ").textContent = b.ja || "（まだ訳していません）"; $("popDlg").showModal(); }
+$("popCopy").onclick = () => { if (popB?.ja) navigator.clipboard.writeText(popB.ja).then(() => toast("コピーしました")); };
+$("popRe").onclick = async () => {
+  if (!popB) return; const b = popB; $("popJ").innerHTML = `<span class="spin"></span> 訳しています…`;
+  try { const d = await api({ action:"translate", doc_id:cur.doc.id, page:b.page, idxs:[b.idx] }); applyOut(b.page, d.out); $("popJ").textContent = b.ja || ""; }
+  catch (e) { $("popJ").textContent = e.message; }
+};
+
+// 文章で対訳
+function renderText() {
+  const P = $("pages");
+  const wide = innerWidth >= 760;
+  const m = cur.doc.meta;
+  let h = "";
+  if (m?.summary) h += `<div class="meta"><h4>要約（AI）</h4><p>${esc(m.summary)}</p>${m.conclusion ? `<h4>結論</h4><p>${esc(m.conclusion)}</p>` : ""}</div>`;
+  if (!cur.pdf && mode !== "text") h += `<p class="hint">PDFがないので文章で表示しています。</p>`;
+  const refs = [];
+  for (const [p, bl] of [...cur.byPage].sort((a,b) => a[0]-b[0])) {
+    const xs = bl.filter(isTr);
+    for (const b of bl) if (b.kind === "ref") refs.push(b);
+    if (!xs.length) continue;
+    h += `<div class="tp">${p}ページ</div>`;
+    h += xs.map(b => {
+      const j = b.ja ? `<div class="j">${esc(b.ja)}</div>` : `<div class="j none">まだ訳していません</div>`;
+      const e = `<div class="e">${esc(b.src)}</div>`;
+      return `<div class="tr ${wide ? "two" : "one"} ${b.kind === "heading" ? "h" : ""}" data-k="${K(b)}">${wide ? e + j : j + e}</div>`;
+    }).join("");
+  }
+  if (refs.length) h += `<div class="tp">参考文献（訳していません）</div><div class="refs">${refs.map(b => `<p>${esc(b.src)}</p>`).join("")}</div>`;
+  if (!cur.blocks.length) h += `<div class="empty">文字を読み取れませんでした。スキャンしたPDFのようです。</div>`;
+  P.innerHTML = h;
+  P.classList.add("txt"); P.classList.toggle("hideen", !showEn);
+}
+
+// ===== 訳す（ページごと・少しずつ） =====
+let running = false, stopFlag = false;
+function stopQueue() { stopFlag = true; }
+function applyOut(page, out) {
+  for (const o of out || []) { const b = cur?.map.get(`${page}-${o.idx}`); if (b && o.ja) b.ja = o.ja; }
+  if (!cur) return;
+  if (mode === "text" || !cur.pdf) {
+    for (const o of out || []) { const el = $("pages").querySelector(`.tr[data-k="${page}-${o.idx}"] .j`); if (el && o.ja) { el.textContent = o.ja; el.classList.remove("none"); } }
+  } else if (drawn.has(page)) { sizeOf(page).then(s => overlays(page, { width:s.w, height:s.h })); }
+  updateProg();
+}
+async function translateRest() {
+  if (running || !cur) return;
+  running = true; stopFlag = false; updateProg();
+  const docId = cur.doc.id;
+  const jobs = [];
+  for (const [p, bl] of [...cur.byPage].sort((a,b) => a[0]-b[0])) {
+    let group = [], len = 0;
+    for (const b of bl.filter(b => isTr(b) && !b.ja)) {
+      if (group.length && (len + b.src.length > 3500 || group.length >= 40)) { jobs.push({ p, idxs:group }); group = []; len = 0; }
+      group.push(b.idx); len += b.src.length;
+    }
+    if (group.length) jobs.push({ p, idxs:group });
+  }
+  let fail = 0;
+  const worker = async () => {
+    while (jobs.length && !stopFlag && cur?.doc.id === docId) {
+      const j = jobs.shift();
+      try { const d = await api({ action:"translate", doc_id:docId, page:j.p, idxs:j.idxs }); if (cur?.doc.id === docId) applyOut(j.p, d.out); }
+      catch (e) { fail++; if (fail <= 2) jobs.push(j); else { toast("訳せないところがありました：" + e.message, true, 6000); stopFlag = true; } }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  running = false; updateProg();
+  if (!stopFlag && cur?.doc.id === docId) toast("訳し終わりました");
+}
+$("trAll").onclick = () => translateRest();
+
+// ===== メニュー =====
+$("menuBtn").onclick = () => $("menuDlg").showModal();
+function metaHtml(m, d) {
+  if (!m) return `<p class="hint">まだ要約がありません。</p>`;
+  const row = (k, v) => v && (Array.isArray(v) ? v.length : true) ? `<div class="field"><label>${k}</label>${esc(Array.isArray(v) ? v.join("、") : v)}</div>` : "";
+  return `<h2>${esc(m.title_ja || d.title)}</h2><div class="hint">${esc(m.title_en || "")}</div>`
+    + row("著者・雑誌・年", [m.authors, m.journal, m.year].filter(Boolean).join(" · "))
+    + row("DOI", m.doi) + row("PMID", m.pmid) + row("研究デザイン", m.design) + row("分野", m.category)
+    + row("処方", m.formulas) + row("疾患・症状", m.conditions) + row("分類", m.tags)
+    + row("要約", m.summary) + row("結論", m.conclusion) + row("限界・注意", m.caution)
+    + `<p class="hint" style="margin-top:12px">AIが本文から作った要約です。先生にお渡しする前は原文と社内確認を通してください。</p>`;
+}
+$("mSum").onclick = () => { $("menuDlg").close(); $("sumBody").innerHTML = metaHtml(cur.doc.meta, cur.doc); $("sumDlg").showModal(); };
+$("mReSum").onclick = async () => {
+  $("menuDlg").close(); toast("要約を作っています…");
+  try { cur.doc.meta = (await api({ action:"summarize", doc_id:cur.doc.id })).meta; $("ttl").textContent = cur.doc.meta?.title_ja || cur.doc.title; toast("作り直しました"); if (mode === "text") render(); }
+  catch (e) { toast(e.message, true); }
+};
+$("mCopy").onclick = () => {
+  $("menuDlg").close();
+  const t = cur.blocks.filter(b => isTr(b) && b.ja).map(b => b.kind === "heading" ? "■ " + b.ja : b.ja).join("\n\n");
+  if (!t) { toast("まだ訳がありません", true); return; }
+  navigator.clipboard.writeText(t).then(() => toast("訳文をコピーしました"));
+};
+$("mEn").onclick = () => { $("menuDlg").close(); showEn = !showEn; localStorage.setItem("bk_en", showEn ? "1" : "0"); if (mode === "text") $("pages").classList.toggle("hideen", !showEn); toast(showEn ? "原文も出します" : "訳だけにしました（スマホ表示）"); };
+$("mRename").onclick = async () => {
+  $("menuDlg").close();
+  const t = prompt("題名", cur.doc.meta?.title_ja || cur.doc.title); if (!t?.trim()) return;
+  try { await api({ action:"rename", doc_id:cur.doc.id, title:t.trim() }); cur.doc.title = t.trim(); if (cur.doc.meta) cur.doc.meta.title_ja = t.trim(); $("ttl").textContent = t.trim(); toast("変えました"); }
+  catch (e) { toast(e.message, true); }
+};
+$("mDel").onclick = async () => {
+  $("menuDlg").close();
+  if (!confirm("この文献を消しますか？PDF・訳・要約がすべて消え、元に戻せません。")) return;
+  try { await api({ action:"remove", doc_id:cur.doc.id }); await idb.del(cur.doc.id).catch(() => {}); toast("消しました"); $("backBtn").click(); }
+  catch (e) { toast(e.message, true); }
+};
+
+// ===== 起動 =====
+async function start() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { show("login"); return; }
+  show("home"); loadList();
+}
+start();
+</script>
+</body>
+</html>
