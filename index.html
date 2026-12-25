@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="文献ノート">
+<meta name="apple-mobile-web-app-title" content="Pubsevier">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex">
-<title>文献ノート</title>
+<title>Pubsevier</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -124,7 +124,7 @@
 <body>
 <header>
   <button class="icon hidden" id="backBtn" aria-label="一覧へ">‹</button>
-  <h1 id="ttl">文献ノート</h1>
+  <h1 id="ttl">Pubsevier</h1>
   <button class="hidden" id="listenBtn">🎧 車で聞く</button>
   <button class="icon hidden" id="menuBtn" aria-label="メニュー">⋯</button>
   <button class="primary hidden" id="addBtn">＋ 取り込む</button>
@@ -241,7 +241,7 @@ function show(id) {
   $("listenBtn").classList.toggle("hidden", id !== "home");
   $("backBtn").classList.toggle("hidden", id !== "reader" && id !== "listen");
   $("menuBtn").classList.toggle("hidden", id !== "reader");
-  if (id !== "reader") $("ttl").textContent = id === "listen" ? "車で聞く" : "文献ノート";
+  if (id !== "reader") $("ttl").textContent = id === "listen" ? "車で聞く" : "Pubsevier";
 }
 
 async function token() {
@@ -746,7 +746,7 @@ async function playAt(i, autoplay = true) {
 }
 function setMeta(d) {
   if (!("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({ title:d.meta?.title_ja || d.title, artist:"文献ノート", album:"車で聞く論文", artwork:[{ src:"icon-512.png", sizes:"512x512", type:"image/png" }] });
+  navigator.mediaSession.metadata = new MediaMetadata({ title:d.meta?.title_ja || d.title, artist:"Pubsevier", album:"車で聞く論文", artwork:[{ src:"icon-512.png", sizes:"512x512", type:"image/png" }] });
 }
 if ("mediaSession" in navigator) {
   const ms = navigator.mediaSession;

@@ -1,6 +1,6 @@
 {
-  "name": "文献ノート",
-  "short_name": "文献ノート",
+  "name": "Pubsevier",
+  "short_name": "Pubsevier",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#ffffff",
