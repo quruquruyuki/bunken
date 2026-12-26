@@ -21,3 +21,6 @@
 - AIのモデルは app_settings（app = bunken）の `translate_model`（初期値 claude-sonnet-5-6）/ `summary_model`（初期値 claude-haiku-5-5）/ `script_model`（初期値 claude-sonnet-5-6）/ `tts_model`（初期値 gemini-3.8-flash-lite-tts）/ `tts_voice`（初期値 Kore）で変えられる
 - 保守用の動作確認: 関数はヘッダー x-bk-test が bk_config の test_key と同じときだけ、保存しない試験（台本・声）を行う。test_key はふだん誰も知らない値にしておく
 - 訳・要約・解説はAIによるもの。先生にお渡しする前は原文と社内確認を通すこと
+
+## 動き
+全アプリ共通の動き（https://quruquruyuki.github.io/motion/）を読み込んでいます。ボタンの押し心地、読み込み中の文字、一覧の出方などが自動でつきます。止めたいときは `<html data-motion="off">`。
